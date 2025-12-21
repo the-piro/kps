@@ -71,6 +71,13 @@ class YoutubeDLHelper:
                                                'fragment': lambda n: 3,
                                                'file_access': lambda n: 3,
                                                'extractor': lambda n: 3}}
+        self.opts.update({
+            'http_headers': {'Accept-Encoding': 'identity'},
+            'source_address': '0.0.0.0',
+            'concurrent_fragment_downloads': 1,
+            'retries': 10,
+            'fragment_retries': 10
+        })
 
     @property
     def download_speed(self):

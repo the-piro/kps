@@ -7,7 +7,7 @@ from pyrogram.filters import command
 from bot import LOGGER, bot
 from bot.helper.telegram_helper.filters import CustomFilters
 from bot.helper.telegram_helper.bot_commands import BotCommands
-from bot.helper.telegram_helper.message_utils import sendMessage
+from bot.helper.telegram_helper.message_utils import sendMessage, editMessage
 from bot.helper.ext_utils.bot_utils import sync_to_async
 from bot.helper.ext_utils.db_handler import database
 
@@ -70,19 +70,24 @@ async def mega_rename(_, message):
     await executor.do(api.fetchNodes, ())
 
     if listener.error:
-        await sendMessage(message, f"❌ Login failed:\n{listener.error}")
+        await editMessage(msg, f"❌ Login failed:\n{listener.error}")
         return
 
     root = listener.node
     failed = 0
+    counter = 0
+    total_renamed = 0
 
-    async def walk(node, counter=[0]):
-        nonlocal failed
-        children = api.getChildren(node)
+    queue = [root]
+    renamed_since_update = 0
+
+    while queue:
+        current_node = queue.pop(0)
+        children = api.getChildren(current_node)
+
         if not children or children.size() == 0:
-            return 0
+            continue
 
-        total = 0
         for i in range(children.size()):
             item = children.get(i)
             try:
@@ -92,32 +97,41 @@ async def mega_rename(_, message):
                 continue
 
             if not is_folder or rename_folders:
-                counter[0] += 1
+                counter += 1
                 if swap_mode:
                     try:
                         new_name = re.sub(r"@\w+", prefix, name)
                     except Exception:
-                        new_name = f"{prefix}_{counter[0]}"
+                        new_name = f"{prefix}_{counter}"
                 else:
                     base, ext = os.path.splitext(name)
-                    new_name = f"{prefix}_{counter[0]}{ext}" if ext else f"{prefix}_{counter[0]}"
+                    new_name = f"{prefix}_{counter}{ext}" if ext else f"{prefix}_{counter}"
 
                 try:
                     await sync_to_async(api.renameNode, item, new_name)
-                    total += 1
+                    total_renamed += 1
+                    renamed_since_update += 1
+                    if renamed_since_update >= 20:
+                        elapsed = round(t.time() - start, 2)
+                        try:
+                            await editMessage(msg, f"Renaming in progress...\n\n"
+                                                  f"Renamed: {total_renamed}\n"
+                                                  f"Failed: {failed}\n"
+                                                  f"Time: {elapsed}s")
+                        except Exception:
+                            pass
+                        renamed_since_update = 0
                 except Exception:
                     failed += 1
 
             if is_folder:
-                total += await walk(item, counter)
+                queue.append(item)
 
-        return total
-
-    renamed = await walk(root)
+    renamed = total_renamed
     elapsed = round(t.time() - start, 2)
 
-    await sendMessage(
-        message,
+    await editMessage(
+        msg,
         f"✅ Rename Completed\n\n"
         f"Renamed: {renamed}\n"
         f"Failed: {failed}\n"

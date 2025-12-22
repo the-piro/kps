@@ -46,7 +46,7 @@ class AsyncExecutor:
 async def mega_rename(_, message):
     args = message.text.split(maxsplit=2)
     if len(args) < 3:
-        return await sendMessage(message, "Usage: /rename <email> <password>")
+        return await sendMessage(message, f"Usage: /{BotCommands.RenameCommand} <email> <password>")
 
     email, password = args[1], args[2]
     user_id = message.from_user.id

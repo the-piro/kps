@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 from asyncio import Event
 from mega import MegaApi, MegaListener, MegaRequest
-from pyrogram import filters
-from pyrogram.handlers import CallbackQueryHandler
-from bot import LOGGER
+from pyrogram.handlers import MessageHandler
+from pyrogram.filters import command
+
+from bot import LOGGER, bot
+from bot.helper.telegram_helper.filters import CustomFilters
+from bot.helper.telegram_helper.bot_commands import BotCommands
 from bot.helper.telegram_helper.message_utils import sendMessage
 from bot.helper.ext_utils.bot_utils import sync_to_async
 from bot.helper.ext_utils.db_handler import database
-from bot.core.tg_client import TgClient
+
 import os, re, gc, time as t
 
 
@@ -40,7 +43,7 @@ class AsyncExecutor:
         await self.event.wait()
 
 
-async def rename_mega_command(_, message):
+async def mega_rename(_, message):
     args = message.text.split(maxsplit=2)
     if len(args) < 3:
         return await sendMessage(message, "Usage: /rename <email> <password>")
@@ -53,9 +56,9 @@ async def rename_mega_command(_, message):
     swap_mode = await database.get_user_swap_state(user_id)
 
     if not prefix:
-        return await sendMessage(message, "Prefix not set. Use /prefix first.")
+        return await sendMessage(message, "❌ Prefix not set. Use /prefix first.")
 
-    msg = await sendMessage(message, "Logging into MEGA...")
+    msg = await sendMessage(message, "🔐 Logging into MEGA...")
     start = t.time()
 
     executor = AsyncExecutor()
@@ -67,7 +70,7 @@ async def rename_mega_command(_, message):
     await executor.do(api.fetchNodes, ())
 
     if listener.error:
-        await sendMessage(message, f"Login failed:\n{listener.error}")
+        await sendMessage(message, f"❌ Login failed:\n{listener.error}")
         return
 
     root = listener.node
@@ -115,7 +118,7 @@ async def rename_mega_command(_, message):
 
     await sendMessage(
         message,
-        f"Rename completed\n\n"
+        f"✅ Rename Completed\n\n"
         f"Renamed: {renamed}\n"
         f"Failed: {failed}\n"
         f"Prefix: {prefix}\n"
@@ -138,14 +141,9 @@ async def rename_mega_command(_, message):
     gc.collect()
 
 
-TgClient.bot.add_handler(
-    CallbackQueryHandler(
-        lambda *_: None,
-        filters.regex("^mega_rename_dummy$")
+bot.add_handler(
+    MessageHandler(
+        mega_rename,
+        filters=command("rename") & CustomFilters.authorized & ~CustomFilters.blacklisted
     )
-)
-
-TgClient.bot.add_handler(
-    filters.command("rename"),
-    rename_mega_command
     )

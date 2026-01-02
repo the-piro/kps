@@ -104,21 +104,6 @@ class TgUploader:
 
     async def __copy_file(self):
         try:
-            if self.__bot_pm and (self.__leechmsg and not self.__listener.excep_chat or self.__listener.isSuperGroup):
-                copied = await bot.copy_message(
-                    chat_id=self.__user_id,
-                    from_chat_id=self.__sent_msg.chat.id,
-                    message_id=self.__sent_msg.id,
-                    reply_to_message_id=self.__listener.botpmmsg.id if self.__listener.botpmmsg else None
-                )
-                if copied and self.__has_buttons:
-                    btn_markup = InlineKeyboardMarkup(BTN) if (BTN := self.__sent_msg.reply_markup.inline_keyboard[:-1]) else None
-                    await editReplyMarkup(copied, btn_markup if config_dict['SAVE_MSG'] else self.__sent_msg.reply_markup)
-        except Exception as err:
-            if not self.__is_cancelled:
-                LOGGER.error(f"Failed To Send in BotPM:\n{str(err)}")
-        
-        try:
             if len(self.__leechmsg) > 1 and not self.__listener.excep_chat:
                 for chat_id, msg in list(self.__leechmsg.items())[1:]:
                     chat_id, *topics = chat_id.split(':')
@@ -128,7 +113,6 @@ class TgUploader:
                         message_id=self.__sent_msg.id,
                         reply_to_message_id=msg.id
                     )
-                    # Layer 161 Needed for Topics !
                     if config_dict['CLEAN_LOG_MSG'] and msg.text:
                         await deleteMessage(msg)
                     if leech_copy and self.__has_buttons:
@@ -181,21 +165,43 @@ class TgUploader:
     async def __msg_to_reply(self):
         msg_link = self.__listener.message.link if self.__listener.isSuperGroup else ''
         msg_user = self.__listener.message.from_user
+        
         if config_dict['LEECH_LOG_ID'] and not self.__listener.excep_chat:
             try:
-                self.__leechmsg = await sendMultiMessage(config_dict['LEECH_LOG_ID'], BotTheme('L_LOG_START', mention=msg_user.mention(style='HTML'), uid=msg_user.id, msg_link=self.__listener.source_url))
+                self.__leechmsg = await sendMultiMessage(
+                    config_dict['LEECH_LOG_ID'], 
+                    BotTheme('L_LOG_START', 
+                            mention=msg_user.mention(style='HTML'), 
+                            uid=msg_user.id, 
+                            msg_link=self.__listener.source_url)
+                )
+                self.__sent_msg = list(self.__leechmsg.values())[0]
+                return True
             except Exception as er:
-                await self.__listener.onUploadError(str(er))
+                LOGGER.error(f"Failed to send to LEECH_LOG_ID: {er}")
+        
+        if not self.__listener.excep_chat:
+            try:
+                self.__sent_msg = await bot.send_message(
+                    chat_id=self.__user_id,
+                    text=BotTheme('L_LOG_START', 
+                                 mention=msg_user.mention(style='HTML'), 
+                                 uid=msg_user.id, 
+                                 msg_link=msg_link),
+                    reply_to_message_id=self.__listener.botpmmsg.id if self.__listener.botpmmsg else None
+                )
+                self.__bot_pm = False
+                return True
+            except Exception as er:
+                await self.__listener.onUploadError(
+                    f"Cannot upload: Bot PM unavailable and no LEECH_LOG_ID configured. Error: {er}"
+                )
                 return False
-            self.__sent_msg = list(self.__leechmsg.values())[0]
-        elif IS_PREMIUM_USER:
-            if not self.__listener.isSuperGroup:
-                await self.__listener.onUploadError('Use SuperGroup to leech with User Client! or Set LEECH_LOG_ID to Leech in PM')
-                return False
-            self.__sent_msg = self.__listener.message
-        else:
-            self.__sent_msg = self.__listener.message
-        return True
+        
+        await self.__listener.onUploadError(
+            "Cannot upload: No valid destination configured. Set LEECH_LOG_ID or ensure Bot PM is accessible."
+        )
+        return False
 
     async def __prepare_file(self, prefile_, dirpath):
         try:
@@ -267,12 +273,6 @@ class TgUploader:
             for m in msgs_list:
                 self.__msgs_dict[m.link] = m.caption
         self.__sent_msg = msgs_list[-1]
-        try:
-            if self.__bot_pm and (self.__leechmsg and not self.__listener.excep_chat or self.__listener.isSuperGroup):
-                await bot.copy_media_group(chat_id=self.__user_id, from_chat_id=self.__sent_msg.chat.id, message_id=self.__sent_msg.id)
-        except Exception as err:
-            if not self.__is_cancelled:
-                LOGGER.error(f"Failed To Send in Bot PM:\n{str(err)}")
         try:
             if self.__upload_dest:
                 for channel_id in self.__upload_dest:
